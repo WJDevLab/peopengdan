@@ -10,7 +10,7 @@ import {
 } from "@/lib/queries";
 import { getViewer } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "숨김 영상 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "숨김 영상" };
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

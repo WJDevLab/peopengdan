@@ -5,7 +5,7 @@ import { formatRelative } from "@/lib/format";
 import { createClient, getViewer } from "@/lib/supabase/server";
 import type { PostListItem } from "@/types/db";
 
-export const metadata: Metadata = { title: "게시판 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "게시판" };
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

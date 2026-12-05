@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { fetchVideoStats } from "@/lib/queries";
 import { createClient, getViewer } from "@/lib/supabase/server";
 import { AuthButton } from "./AuthButton";
 import { Nav } from "./Nav";
@@ -21,15 +22,16 @@ export async function Sidebar() {
 
   try {
     const db = await createClient();
-    const [videos, posts, hidden] = await Promise.all([
-      db.from("videos").select("id", { count: "exact", head: true }).in("status", ["published", "maybe"]),
+    // 영상 수는 기본 화면(팬 클립 숨김) 기준이고, 5분 캐시된 공개 집계를 쓴다.
+    const [stats, posts, hidden] = await Promise.all([
+      fetchVideoStats(),
       db.from("posts").select("id", { count: "exact", head: true }),
       viewer.isAdmin
         ? db.from("videos").select("id", { count: "exact", head: true }).eq("status", "hidden")
         : Promise.resolve({ count: null }),
     ]);
     counts = {
-      "/": videos.count ?? 0,
+      "/": stats.total,
       "/board": posts.count ?? 0,
       "/admin/hidden": hidden.count ?? 0,
     };

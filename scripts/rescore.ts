@@ -1,113 +1,56 @@
 /**
- * 이미 수집된 영상을 다시 채점한다. YouTube API를 한 번도 부르지 않는다.
+ * 이미 수집된 영상을 다시 분류한다. YouTube API를 한 번도 부르지 않는다.
  *
- * 점수 기준을 바꾸거나 채널 등급(trust_tier)을 조정하면 기존 행의 점수가
- * 옛 기준에 머물러 있게 된다. 그때 이걸 돌린다. 채점 규칙은 src/lib/classify.ts
- * 한 곳에만 있으므로 수집기와 결과가 항상 일치한다.
+ * 분류 규칙은 DB 함수 한 곳에만 있다(supabase/migrations/20261205000000_classification_v2.sql).
+ * 규칙·채널 등급·별칭(person_names)을 바꾼 뒤 이걸 돌리면 전체가 새 기준으로 맞춰진다.
+ *   1) refresh_channel_flags() — 팬 클립 채널·설명란 고정 문구 판정
+ *   2) classify_videos(ids)    — 점수·노출 상태·카테고리·인물 태그. 바뀐 행만 쓴다.
+ *
+ * manual_override 행은 노출 상태를 유지하고, manual 출처 태그는 건드리지 않는다.
+ * 운영 DB에서는 SQL 한 줄(`select classify_videos();`)로도 같은 일을 할 수 있다.
  *
  *   npm run rescore
  */
 
 import { config } from "dotenv";
 import { createAdminClient } from "../src/lib/supabase/admin";
-import {
-  classifyCategory,
-  detectPeople,
-  qualifyingHits,
-  scoreRelevance,
-  statusFromScore,
-} from "../src/lib/classify";
-import type { PersonSlug, TrustTier } from "../src/lib/constants";
 
 config({ path: ".env.local" });
 
-const PAGE = 500;
+/** RPC는 문장당 8초 제한이 있어 나눠서 보낸다. */
+const CHUNK = 2000;
 
 async function main() {
   const db = createAdminClient();
 
-  const { data: channels, error: chError } = await db
-    .from("channels")
-    .select("id, title, trust_tier, owner_person");
-  if (chError) throw new Error("channels 조회 실패: " + chError.message);
+  const { data: flagged, error: flagError } = await db.rpc("refresh_channel_flags");
+  if (flagError) throw new Error("채널 플래그 갱신 실패: " + flagError.message);
+  console.log("채널 플래그 갱신 " + flagged + "곳");
 
-  const tierOf = new Map<string, { title: string; tier: TrustTier; owner: PersonSlug | null }>();
-  for (const c of channels ?? []) {
-    tierOf.set(c.id as string, {
-      title: c.title as string,
-      tier: c.trust_tier as TrustTier,
-      owner: (c.owner_person as PersonSlug | null) ?? null,
-    });
-  }
+  const totals = { scanned: 0, videos_changed: 0, tags_upserted: 0, tags_removed: 0 };
 
-  let from = 0;
-  let scanned = 0;
-  let changed = 0;
-  const statusCount: Record<string, number> = { published: 0, maybe: 0, hidden: 0 };
-
-  for (;;) {
+  for (let from = 0; ; from += CHUNK) {
     const { data: rows, error } = await db
       .from("videos")
-      .select("id, channel_id, title, description, relevance_score, status, category, manual_override")
+      .select("id")
       .order("id")
-      .range(from, from + PAGE - 1);
+      .range(from, from + CHUNK - 1);
     if (error) throw new Error("videos 조회 실패: " + error.message);
     if (!rows?.length) break;
 
-    for (const v of rows) {
-      // 어드민이 숨김 영상을 수동으로 공개 전환한 행은 재계산하지 않는다.
-      if (v.manual_override) { scanned++; continue; }
+    const { data, error: rpcError } = await db.rpc("classify_videos", {
+      p_ids: rows.map((r) => r.id as string),
+    });
+    if (rpcError) throw new Error("분류 실패: " + rpcError.message);
 
-      const channel = tierOf.get(v.channel_id as string);
-      if (!channel) continue;
-
-      const input = {
-        title: v.title as string,
-        description: v.description as string | null,
-        channelTitle: channel.title,
-        trustTier: channel.tier,
-        ownerPerson: channel.owner,
-      };
-
-      const score = scoreRelevance(input);
-      const people = detectPeople(input);
-      const status = statusFromScore(score, channel.tier, qualifyingHits(people));
-      const category = classifyCategory(input.title, input.description);
-      statusCount[status]++;
-      scanned++;
-
-      if (score === v.relevance_score && status === v.status && category === v.category) continue;
-
-      const { error: upError } = await db
-        .from("videos")
-        .update({ relevance_score: score, status, category, updated_at: new Date().toISOString() })
-        .eq("id", v.id);
-      if (upError) {
-        console.error("  ✗ " + v.title + " — " + upError.message);
-        continue;
-      }
-
-      // 등급이 올라가면서 새로 붙는 인물 태그가 있을 수 있다.
-      if (people.length) {
-        await db
-          .from("video_people")
-          .upsert(
-            people.map((p) => ({ video_id: v.id, person: p.person, source: p.source })),
-            { onConflict: "video_id,person" },
-          );
-      }
-      changed++;
-    }
-
-    from += PAGE;
-    console.log("  " + scanned + "건 처리…");
+    const r = data as typeof totals;
+    for (const k of Object.keys(totals) as (keyof typeof totals)[]) totals[k] += r[k] ?? 0;
+    console.log("  " + totals.scanned + "건 처리…");
   }
 
-  console.log("\n완료 — 검사 " + scanned + "건 / 변경 " + changed + "건");
   console.log(
-    "  노출 " + statusCount.published +
-    " / 애매 " + statusCount.maybe +
-    " / 숨김 " + statusCount.hidden,
+    "\n완료 — 검사 " + totals.scanned + "건 / 상태·점수 변경 " + totals.videos_changed +
+      "건 / 태그 추가·수정 " + totals.tags_upserted + "건 / 태그 제거 " + totals.tags_removed + "건",
   );
 }
 

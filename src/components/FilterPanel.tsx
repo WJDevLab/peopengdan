@@ -4,38 +4,32 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CATEGORIES, DEFAULT_SORT, ORIENTATIONS, PEOPLE, SORTS } from "@/lib/constants";
+import { feedHref } from "@/lib/feed-url";
 import type { VideoFilters } from "@/lib/queries";
 
 type ChannelOption = { youtube_channel_id: string; title: string; trust_tier: string };
-
-/** 현재 필터를 유지한 채 한 항목만 바꾼 링크 (ADR-013). */
-function hrefWith(basePath: string, filters: VideoFilters, patch: Partial<VideoFilters>): string {
-  const m = { ...filters, ...patch };
-  const p = new URLSearchParams();
-  if (m.person && m.person !== "all") p.set("person", m.person);
-  if (m.category && m.category !== "all") p.set("category", m.category);
-  if (m.channel && m.channel !== "all") p.set("channel", m.channel);
-  if (m.orientation && m.orientation !== "all") p.set("orientation", m.orientation);
-  if (m.sort && m.sort !== DEFAULT_SORT) p.set("sort", m.sort);
-  if (m.q) p.set("q", m.q);
-  const qs = p.toString();
-  return qs ? `${basePath}?${qs}` : basePath;
-}
 
 export function FilterPanel({
   filters,
   channels,
   resultCount,
   basePath = "/",
+  showPerson = true,
+  showClips = false,
 }: {
   filters: VideoFilters;
   channels: ChannelOption[];
   resultCount: number;
-  /** 다른 경로(예: 어드민 숨김 영상 화면)에서 재사용할 때 넘긴다. */
+  /** 다른 경로(예: 인물 페이지, 어드민 숨김 영상 화면)에서 재사용할 때 넘긴다. */
   basePath?: string;
+  /** 인물은 상단 탭(PersonTabs)으로 고르는 화면에서는 패널에서 뺀다. */
+  showPerson?: boolean;
+  /** 팬 클립 켜기/끄기 버튼. 공개 목록에서만 보인다. */
+  showClips?: boolean;
 }) {
   const router = useRouter();
   const [term, setTerm] = useState(filters.q ?? "");
+  const href = (patch: Partial<VideoFilters>) => feedHref(basePath, filters, patch);
 
   const person = filters.person ?? "all";
   const category = filters.category ?? "all";
@@ -45,7 +39,7 @@ export function FilterPanel({
 
   // 패널 안에 걸린 것만 센다. 유형과 정렬은 상단 바에 항상 보이므로 제외.
   const activeCount =
-    (person !== "all" ? 1 : 0) +
+    (showPerson && person !== "all" ? 1 : 0) +
     (category !== "all" ? 1 : 0) +
     (channel !== "all" ? 1 : 0) +
     (filters.q ? 1 : 0);
@@ -57,7 +51,7 @@ export function FilterPanel({
 
   function search(e: React.FormEvent) {
     e.preventDefault();
-    router.push(hrefWith(basePath, filters, { q: term.trim() || undefined }));
+    router.push(href({ q: term.trim() || undefined }));
   }
 
   return (
@@ -65,12 +59,7 @@ export function FilterPanel({
       <div className="filter-top">
         <div className="seg" role="group" aria-label="정렬">
           {SORTS.map((s) => (
-            <Link
-              key={s.slug}
-              className="seg-opt"
-              data-active={sort === s.slug}
-              href={hrefWith(basePath, filters, { sort: s.slug })}
-            >
+            <Link key={s.slug} className="seg-opt" data-active={sort === s.slug} href={href({ sort: s.slug })}>
               {s.label}
             </Link>
           ))}
@@ -78,11 +67,7 @@ export function FilterPanel({
 
         <div className="filter-top-right">
           <div className="seg" role="group" aria-label="영상 유형">
-            <Link
-              className="seg-opt"
-              data-active={orientation === "all"}
-              href={hrefWith(basePath, filters, { orientation: "all" })}
-            >
+            <Link className="seg-opt" data-active={orientation === "all"} href={href({ orientation: "all" })}>
               전체
             </Link>
             {ORIENTATIONS.map((o) => (
@@ -90,12 +75,25 @@ export function FilterPanel({
                 key={o.slug}
                 className="seg-opt"
                 data-active={orientation === o.slug}
-                href={hrefWith(basePath, filters, { orientation: o.slug })}
+                href={href({ orientation: o.slug })}
               >
                 {o.label}
               </Link>
             ))}
           </div>
+
+          {showClips && (
+            <Link
+              className="clip-toggle"
+              role="switch"
+              aria-checked={Boolean(filters.clips)}
+              href={feedHref(basePath, filters, {}, filters.clips ? "0" : "1")}
+              title="숏츠를 다시 올리는 팬 클립 채널의 영상을 함께 볼지 정합니다"
+            >
+              <span className="clip-toggle-knob" aria-hidden="true" />
+              팬 클립
+            </Link>
+          )}
 
           <button className="filter-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
             필터 · 검색
@@ -134,41 +132,39 @@ export function FilterPanel({
             </button>
           </form>
 
-          <Row label="인물">
-            <Chip on={person === "all"} href={hrefWith(basePath, filters, { person: "all" })}>
-              전체
-            </Chip>
-            {PEOPLE.map((p) => (
-              <Chip key={p.slug} on={person === p.slug} href={hrefWith(basePath, filters, { person: p.slug })}>
-                {p.name}
+          {showPerson && (
+            <Row label="인물">
+              <Chip on={person === "all"} href={href({ person: "all" })}>
+                전체
               </Chip>
-            ))}
-          </Row>
+              {PEOPLE.map((p) => (
+                <Chip key={p.slug} on={person === p.slug} href={href({ person: p.slug })}>
+                  {p.name}
+                </Chip>
+              ))}
+            </Row>
+          )}
 
           <Row label="분류">
-            <Chip on={category === "all"} href={hrefWith(basePath, filters, { category: "all" })}>
+            <Chip on={category === "all"} href={href({ category: "all" })}>
               전체
             </Chip>
             {CATEGORIES.map((c) => (
-              <Chip
-                key={c.slug}
-                on={category === c.slug}
-                href={hrefWith(basePath, filters, { category: c.slug })}
-              >
+              <Chip key={c.slug} on={category === c.slug} href={href({ category: c.slug })}>
                 {c.label}
               </Chip>
             ))}
           </Row>
 
           <Row label="채널">
-            <Chip on={channel === "all"} href={hrefWith(basePath, filters, { channel: "all" })}>
+            <Chip on={channel === "all"} href={href({ channel: "all" })}>
               전체
             </Chip>
             {channels.map((c) => (
               <Chip
                 key={c.youtube_channel_id}
                 on={channel === c.youtube_channel_id}
-                href={hrefWith(basePath, filters, { channel: c.youtube_channel_id })}
+                href={href({ channel: c.youtube_channel_id })}
               >
                 {c.title}
               </Chip>
@@ -189,15 +185,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function Chip({
-  on,
-  href,
-  children,
-}: {
-  on: boolean;
-  href: string;
-  children: React.ReactNode;
-}) {
+function Chip({ on, href, children }: { on: boolean; href: string; children: React.ReactNode }) {
   return (
     <Link className="chip" data-active={on} href={href}>
       {children}

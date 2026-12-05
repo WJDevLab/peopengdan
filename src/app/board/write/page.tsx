@@ -4,7 +4,7 @@ import { createPost, updatePost } from "@/lib/actions";
 import { PostForm } from "@/components/board/PostForm";
 import { createClient, getViewer } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "글쓰기 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "글쓰기" };
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

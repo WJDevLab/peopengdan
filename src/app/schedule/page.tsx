@@ -6,7 +6,7 @@ import { addMonths, currentMonth, monthGrid, monthLabel } from "@/lib/date";
 import { createClient, getViewer } from "@/lib/supabase/server";
 import type { EventItem } from "@/types/db";
 
-export const metadata: Metadata = { title: "일정 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "일정" };
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

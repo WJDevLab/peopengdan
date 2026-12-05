@@ -20,9 +20,11 @@ export function Nav({
   return (
     <nav className="nav" aria-label="주요 메뉴">
       {items.map((item) => {
-        // "/" 는 정확히 일치할 때만, 나머지는 하위 경로까지 활성으로 본다.
+        // "/" 는 영상 화면(홈·인물·영상 페이지)일 때만, 나머지는 하위 경로까지 활성으로 본다.
         const active =
-          item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
+          item.href === "/"
+            ? pathname === "/" || pathname.startsWith("/people/") || pathname.startsWith("/v/")
+            : pathname.startsWith(item.href);
         const count = counts?.[item.href];
 
         return (

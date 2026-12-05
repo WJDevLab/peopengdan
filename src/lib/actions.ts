@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient, getViewer } from "@/lib/supabase/server";
-import { fetchHiddenVideos, fetchVideos, type VideoFilters } from "@/lib/queries";
+import { fetchFeed, fetchHiddenVideos, type VideoFilters } from "@/lib/queries";
 import type { PersonSlug } from "@/lib/constants";
 import type { VideoCard } from "@/types/db";
 
@@ -124,22 +124,25 @@ export async function loadMoreHiddenVideos(filters: VideoFilters, offset: number
 /**
  * 무한 스크롤로 다음 묶음을 가져온다.
  *
- * 확실한 것(published)을 다 소진해야만 애매한 것(maybe)을 채우기 시작한다
- * (ADR-023 순서를 여러 페이지에 걸쳐도 유지해야 한다). 클라이언트는 이번에
- * 받은 sure/unsure 건수만큼 자기 offset을 늘리면 된다.
+ * 가로 영상과 숏츠를 서로 다른 스트림으로 따로 이어 받는다. 클라이언트가 가로 12편
+ * 그리드와 숏츠 한 줄을 번갈아 그리므로, 각 스트림의 위치(offset)를 따로 넘긴다.
+ * 한 번에 최대 48편씩만 준다.
  */
-export async function loadMoreVideos(
+export async function loadMoreFeed(
   filters: VideoFilters,
-  sureOffset: number,
-  unsureOffset: number,
-): Promise<{ sure: VideoCard[]; unsure: VideoCard[] }> {
-  if (![sureOffset, unsureOffset].every(n => Number.isSafeInteger(n) && n >= 0)) throw new Error("잘못된 페이지입니다.");
-  const sure = await fetchVideos(filters, "published", false, sureOffset);
-  let unsure: VideoCard[] = [];
-  if (sure.length === 0) {
-    unsure = await fetchVideos(filters, "maybe", false, unsureOffset);
-  }
-  return { sure, unsure };
+  req: { wideOffset: number; wideLimit: number; shortsOffset: number; shortsLimit: number },
+): Promise<{ wide: VideoCard[]; shorts: VideoCard[] }> {
+  const nums = [req.wideOffset, req.wideLimit, req.shortsOffset, req.shortsLimit];
+  if (!nums.every((n) => Number.isSafeInteger(n) && n >= 0)) throw new Error("잘못된 페이지입니다.");
+  const [wide, shorts] = await Promise.all([
+    req.wideLimit > 0
+      ? fetchFeed(filters, { stream: "wide", offset: req.wideOffset, limit: req.wideLimit })
+      : Promise.resolve([]),
+    req.shortsLimit > 0
+      ? fetchFeed(filters, { stream: "short", offset: req.shortsOffset, limit: req.shortsLimit })
+      : Promise.resolve([]),
+  ]);
+  return { wide, shorts };
 }
 
 // ═══════════════════════════════════════════════════════════

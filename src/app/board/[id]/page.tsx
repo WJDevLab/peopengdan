@@ -23,12 +23,14 @@ export async function generateMetadata({
   if (!data) return {};
 
   const excerpt = data.body.replace(/\s+/g, " ").trim().slice(0, 100);
-  const title = `${data.title} · 퍼스트펭귄단`;
+  // 문서 제목 뒤의 " | 퍼스트펭귄단"은 layout.tsx 의 title 템플릿이 붙인다.
+  const shareTitle = `${data.title} | 퍼스트펭귄단`;
   return {
-    title,
+    title: data.title,
     description: excerpt,
-    openGraph: { title, description: excerpt },
-    twitter: { title, description: excerpt },
+    alternates: { canonical: `/board/${id}` },
+    openGraph: { title: shareTitle, description: excerpt, url: `/board/${id}` },
+    twitter: { title: shareTitle, description: excerpt },
   };
 }
 

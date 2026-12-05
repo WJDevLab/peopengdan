@@ -4,7 +4,7 @@ import { fetchCollectionRuns } from "@/lib/queries";
 import { getViewer } from "@/lib/supabase/server";
 import type { CollectionRunRow } from "@/types/db";
 
-export const metadata: Metadata = { title: "수집 현황 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "수집 현황" };
 export const dynamic = "force-dynamic";
 
 /** 하루 무료 할당량. Notion 기획 문서 7.7 참조. */

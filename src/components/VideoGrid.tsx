@@ -1,127 +1,120 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CATEGORIES, PEOPLE } from "@/lib/constants";
 import { formatDuration, formatRelative, formatViews, isNewSince } from "@/lib/format";
 import { deleteVideo, publishHiddenVideo, toggleVideoPin } from "@/lib/actions";
 import { Icon } from "./Icon";
+import { usePlayer, videoPath } from "./Player";
 import type { VideoCard } from "@/types/db";
-
-const LAST_VISIT_KEY = "peopengdan:lastVisit";
-const WATCHED_KEY = "peopengdan:watched";
-/** 무한정 쌓이지 않게 최근 N개만 남긴다. */
-const WATCHED_LIMIT = 3000;
-
-function loadWatched(): Set<string> {
-  try {
-    const raw = window.localStorage.getItem(WATCHED_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set();
-  }
-}
-
-function saveWatched(ids: Set<string>) {
-  try {
-    const list = Array.from(ids).slice(-WATCHED_LIMIT);
-    window.localStorage.setItem(WATCHED_KEY, JSON.stringify(list));
-  } catch {
-    // 저장 실패해도 화면 표시는 이번 세션 동안 유지된다.
-  }
-}
 
 const personName = (slug: string) => PEOPLE.find((p) => p.slug === slug)?.name ?? slug;
 const categoryLabel = (slug: string) => CATEGORIES.find((c) => c.slug === slug)?.label ?? slug;
 
-export function VideoGrid({
+type Variant = "main" | "pinned" | "hidden";
+/** wide = 16:9 카드, tall = 9:16 숏츠 카드. */
+type Shape = "wide" | "tall";
+
+/**
+ * 썸네일은 YouTube CDN을 그대로 참조한다(ADR-002).
+ * 카드 크기에 맞춰 320·480px 짜리를 고르게 한다 — 예전에는 1280px(maxres)를 받아
+ * 첫 화면 이미지만 수 MB였다. 숏츠는 480px(hqdefault)의 가운데를 세로로 잘라 쓴다.
+ * 세로 전용 썸네일(oar2.jpg)은 장당 190KB 안팎이라 줄 하나에 수 MB가 돼서 쓰지 않는다.
+ */
+function thumbAttrs(video: VideoCard, shape: Shape) {
+  const base = `https://i.ytimg.com/vi/${video.youtube_video_id}/`;
+  if (shape === "tall") return { src: base + "hqdefault.jpg" };
+  return {
+    src: base + "mqdefault.jpg",
+    srcSet: `${base}mqdefault.jpg 320w, ${base}hqdefault.jpg 480w`,
+    sizes: "(max-width: 700px) 100vw, (max-width: 1400px) 34vw, 24vw",
+  };
+}
+
+/** 가로 영상 그리드. 열 수를 1·2·3·4·6으로 고정해 12편이 항상 줄을 꽉 채운다. */
+export function WideGrid({
   videos,
   isAdmin,
   variant = "main",
+  eagerCount = 0,
 }: {
   videos: VideoCard[];
   isAdmin: boolean;
-  variant?: "main" | "maybe" | "pinned" | "hidden";
+  variant?: Variant;
+  eagerCount?: number;
 }) {
-  const [lastVisit, setLastVisit] = useState<number | null>(null);
-  const [playing, setPlaying] = useState<VideoCard | null>(null);
-  const [watched, setWatched] = useState<Set<string>>(() => new Set());
-  const gridRef = useRef<HTMLDivElement>(null);
+  return (
+    <div className="grid grid--wide">
+      {videos.map((video, i) => (
+        <Card key={video.id} video={video} isAdmin={isAdmin} variant={variant} shape="wide" eager={i < eagerCount} />
+      ))}
+    </div>
+  );
+}
 
-  // Small grid tracks let each card end independently of its taller neighbours.
-  // Observe cards as well as the container: fonts, wrapping and resizing change heights.
-  useEffect(() => {
-    const grid = gridRef.current;
-    if (!grid) return;
-    let frame = 0;
-    const layout = () => {
-      cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => {
-        const gap = parseFloat(getComputedStyle(grid).columnGap) || 0;
-        const cards = Array.from(grid.children) as HTMLElement[];
-        const spans = cards.map(card => Math.ceil(card.getBoundingClientRect().height + gap));
-        cards.forEach((card, index) => {
-          const span = spans[index];
-          card.style.gridRowEnd = `span ${span}`;
-        });
-        grid.dataset.masonry = "ready";
-      });
-    };
-    const observer = new ResizeObserver(layout);
-    observer.observe(grid);
-    for (const card of Array.from(grid.children)) observer.observe(card);
-    layout();
-    return () => { cancelAnimationFrame(frame); observer.disconnect(); };
-  }, [videos]);
-
-  // 이전 방문 시각을 읽어 NEW 배지 기준으로 삼고, 곧바로 이번 방문 시각으로 갱신한다.
-  // 배지는 이번 세션 동안 그대로 남고, 다음 방문 때 기준이 바뀐다.
-  useEffect(() => {
-    try {
-      const stored = window.localStorage.getItem(LAST_VISIT_KEY);
-      setLastVisit(stored ? Number(stored) : null);
-      window.localStorage.setItem(LAST_VISIT_KEY, String(Date.now()));
-    } catch {
-      // 시크릿 모드 등에서 저장소 접근이 막히면 NEW 배지만 생략된다.
-    }
-    setWatched(loadWatched());
-  }, []);
-
-  // 로그인 여부와 무관하게 이 기기에서 본 영상만 기억한다 (ADR-011: 열람엔 로그인 마찰이 없어야 함).
-  function play(video: VideoCard) {
-    setPlaying(video);
-    setWatched((prev) => {
-      if (prev.has(video.id)) return prev;
-      const next = new Set(prev);
-      next.add(video.id);
-      saveWatched(next);
-      return next;
-    });
-  }
+/** 숏츠를 유튜브처럼 옆으로 밀어 보는 한 줄. */
+export function ShortsRow({
+  videos,
+  isAdmin,
+  variant = "main",
+  label = "숏츠",
+}: {
+  videos: VideoCard[];
+  isAdmin: boolean;
+  variant?: Variant;
+  label?: string;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const scroll = (dir: 1 | -1) => {
+    const el = track.current;
+    if (el) el.scrollBy({ left: dir * el.clientWidth * 0.85, behavior: "smooth" });
+  };
 
   return (
-    <>
-      <div
-        ref={gridRef}
-        className={
-          variant === "maybe" ? "grid grid--maybe" : variant === "pinned" ? "grid grid--pinned" : "grid"
-        }
-      >
+    <section className="shorts-row" aria-label={label}>
+      <div className="shorts-row-head">
+        <span className="shorts-row-mark" aria-hidden="true" />
+        <h2>{label}</h2>
+        <span className="shorts-row-nav">
+          <button type="button" className="shorts-row-btn" onClick={() => scroll(-1)} aria-label="숏츠 이전">
+            ‹
+          </button>
+          <button type="button" className="shorts-row-btn" onClick={() => scroll(1)} aria-label="숏츠 다음">
+            ›
+          </button>
+        </span>
+      </div>
+      <div className="shorts-track" ref={track}>
         {videos.map((video) => (
-          <Card
-            key={video.id}
-            video={video}
-            isAdmin={isAdmin}
-            variant={variant}
-            isNew={variant === "main" && isNewSince(video.published_at, lastVisit)}
-            watched={watched.has(video.id)}
-            onPlay={() => play(video)}
-          />
+          <Card key={video.id} video={video} isAdmin={isAdmin} variant={variant} shape="tall" />
         ))}
       </div>
+    </section>
+  );
+}
 
-      {playing && <PlayerModal video={playing} onClose={() => setPlaying(null)} />}
-    </>
+/** 숏츠만 볼 때, 또는 가로 영상을 다 본 뒤 남은 숏츠를 까는 균일한 세로 그리드. */
+export function VerticalGrid({ videos, isAdmin }: { videos: VideoCard[]; isAdmin: boolean }) {
+  return (
+    <div className="grid grid--vertical">
+      {videos.map((video, i) => (
+        <Card key={video.id} video={video} isAdmin={isAdmin} variant="main" shape="tall" eager={i < 6} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * 가로·세로가 섞인 목록(어드민 숨김 영상 등). 숏츠도 16:9 칸에 넣어 줄 높이를 맞춘다.
+ */
+export function VideoGrid({ videos, isAdmin, variant = "main" }: { videos: VideoCard[]; isAdmin: boolean; variant?: Variant }) {
+  return (
+    <div className="grid grid--wide">
+      {videos.map((video) => (
+        <Card key={video.id} video={video} isAdmin={isAdmin} variant={variant} shape="wide" />
+      ))}
+    </div>
   );
 }
 
@@ -129,21 +122,22 @@ function Card({
   video,
   isAdmin,
   variant,
-  isNew,
-  watched,
-  onPlay,
+  shape,
+  eager = false,
 }: {
   video: VideoCard;
   isAdmin: boolean;
-  variant: "main" | "maybe" | "pinned" | "hidden";
-  isNew: boolean;
-  watched: boolean;
-  onPlay: () => void;
+  variant: Variant;
+  shape: Shape;
+  eager?: boolean;
 }) {
+  const { open, watched: watchedSet, lastVisit } = usePlayer();
   const [pending, startTransition] = useTransition();
   const [published, setPublished] = useState(false);
   const router = useRouter();
   const duration = formatDuration(video.duration_seconds);
+  const watched = watchedSet.has(video.id);
+  const isNew = variant === "main" && isNewSince(video.published_at, lastVisit);
 
   function remove() {
     const ok = window.confirm(
@@ -174,8 +168,17 @@ function Card({
     });
   }
 
+  // 새 탭 열기(⌘/Ctrl·가운데 클릭)는 그대로 /v/영상ID 페이지로 보낸다.
+  function onClick(e: React.MouseEvent<HTMLAnchorElement>) {
+    if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    open(video);
+  }
+
+  const thumb = thumbAttrs(video, shape);
+
   return (
-    <article className={video.is_short ? "card card--short" : "card"}>
+    <article className={shape === "tall" ? "card card--short" : "card"}>
       {isAdmin && (
         <div className="card-admin">
           {variant === "hidden" ? (
@@ -213,13 +216,16 @@ function Card({
         </div>
       )}
 
-      <button className="card-open" onClick={onPlay}>
+      <a className="card-open" href={videoPath(video.youtube_video_id)} onClick={onClick} data-player="">
         <div className={watched ? "thumb thumb--watched" : "thumb"}>
-          {/* YouTube CDN URL을 직접 참조한다. 서버로 프록시하지 않는다 (ADR-002). */}
-          {video.thumbnail_url && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img src={video.thumbnail_url} alt="" loading="lazy" decoding="async" />
-          )}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            {...thumb}
+            alt=""
+            loading={eager ? "eager" : "lazy"}
+            fetchPriority={eager ? "high" : undefined}
+            decoding="async"
+          />
           {watched && (
             <span className="badge-watched" title="본 영상">
               ✓ 봄
@@ -243,73 +249,21 @@ function Card({
         <div className="card-body">
           <h3 className="card-title">{video.title}</h3>
           <p className="card-sub">
-            {video.channel?.title ?? "알 수 없는 채널"} · {formatViews(video.view_count)} ·{" "}
-            {formatRelative(video.published_at)}
+            {shape === "wide" && <>{video.channel?.title ?? "알 수 없는 채널"} · </>}
+            {formatViews(video.view_count)} · {formatRelative(video.published_at)}
           </p>
-          <div className="tags">
-            {video.people.map((p) => (
-              <span key={p} className="tag">
-                {personName(p)}
-              </span>
-            ))}
-            <span className="tag tag--cat">{categoryLabel(video.category)}</span>
-          </div>
+          {shape === "wide" && (
+            <div className="tags">
+              {video.people.map((p) => (
+                <span key={p} className="tag">
+                  {personName(p)}
+                </span>
+              ))}
+              <span className="tag tag--cat">{categoryLabel(video.category)}</span>
+            </div>
+          )}
         </div>
-      </button>
+      </a>
     </article>
-  );
-}
-
-function PlayerModal({ video, onClose }: { video: VideoCard; onClose: () => void }) {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", onKey);
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = "";
-    };
-  }, [onClose]);
-
-  const watchUrl = `https://www.youtube.com/watch?v=${video.youtube_video_id}`;
-
-  return (
-    <div
-      className="modal-backdrop"
-      role="dialog"
-      aria-modal="true"
-      aria-label={video.title}
-      onClick={onClose}
-    >
-      <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <div className={video.is_short ? "modal-player modal-player--short" : "modal-player"}>
-          {/* 재생은 YouTube 임베드 플레이어로만. 조회수와 광고 수익은 원저작자에게 간다. */}
-          <iframe
-            src={`https://www.youtube-nocookie.com/embed/${video.youtube_video_id}?autoplay=1&rel=0`}
-            title={video.title}
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        </div>
-
-        <div className="modal-body">
-          <h2>{video.title}</h2>
-          <p className="card-sub">
-            {video.channel?.title ?? "알 수 없는 채널"} · {formatViews(video.view_count)} ·{" "}
-            {formatRelative(video.published_at)}
-          </p>
-          <div className="modal-actions">
-            <a className="link-out" href={watchUrl} target="_blank" rel="noopener noreferrer">
-              유튜브에서 보기 ↗
-            </a>
-            <button className="btn btn--ghost" onClick={onClose}>
-              닫기
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
   );
 }

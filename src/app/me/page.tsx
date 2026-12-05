@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { updateNickname } from "@/lib/actions";
 import { getViewer } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "내 정보 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "내 정보" };
 export const dynamic = "force-dynamic";
 
 export default async function MePage() {

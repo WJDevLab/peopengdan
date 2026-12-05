@@ -5,7 +5,9 @@
  *   1) 채널 스캔   — channels 테이블의 활성 채널 업로드 목록을 통째로 순회. 사실상 공짜.
  *   2) 키워드 검색 — search_keywords 로 유튜브 전체 검색. 호출당 100유닛이라 비싸다.
  *
- * 수집한 영상은 규칙 기반으로 인물/카테고리/신뢰도 점수를 매겨 저장한다.
+ * 수집기는 메타데이터만 저장한다(상태 기본값 hidden). 인물·점수·노출 판정은
+ * 저장 직후 DB 함수 classify_videos()가 하고, 회차 끝에 refresh_channel_flags()가
+ * 팬 클립 채널 표시를 갱신한다. 규칙은 DB 한 곳에만 있다.
  *
  *   npm run collect              # 전체
  *   npm run collect -- --no-search   # 채널 스캔만 (할당량 절약)
@@ -14,14 +16,7 @@
 import { config } from "dotenv";
 import { probeIsShort, QuotaTracker, YouTubeClient, type YtVideo } from "../src/lib/youtube";
 import { createAdminClient } from "../src/lib/supabase/admin";
-import {
-  classifyCategory,
-  detectPeople,
-  isShort,
-  qualifyingHits,
-  scoreRelevance,
-  statusFromScore,
-} from "../src/lib/classify";
+import { isShort } from "../src/lib/classify";
 import type { PersonSlug, TrustTier } from "../src/lib/constants";
 
 config({ path: ".env.local" });
@@ -31,6 +26,8 @@ const QUOTA_BUDGET_PER_RUN = 1600;
 const SEARCH_PAGES_PER_KEYWORD = 2;
 /** 직전 실행 이후만 검색하되, 놓친 회차를 대비해 하루 정도 겹쳐서 본다. */
 const SEARCH_LOOKBACK_BUFFER_MS = 24 * 60 * 60 * 1000;
+/** classify_videos 한 번에 넘기는 영상 수. RPC 문장 시간 제한(8초) 안에 넉넉히 들어간다. */
+const CLASSIFY_CHUNK = 500;
 
 /** 키워드를 한 번도 안 돌렸으면 undefined(전체 검색, 첫 백필용). */
 function publishedAfterFor(lastRunAt: string | null): string | undefined {
@@ -136,9 +133,18 @@ async function main() {
       }
     }
   } catch (err) {
-    // 예산 소진은 정상적인 조기 종료다. 여기까지 모은 것은 이미 저장되어 있다.
+    // 예산 소진은 정상적인 조기 종료다. 여기까지 모은 것은 이미 저장·분류되어 있다.
     failure = (err as Error).message;
     console.warn("중단: " + failure);
+  }
+
+  // 새 외부 채널이 생겼을 수 있으니 팬 클립 판정을 다시 한다. 중단된 회차에서도 돈다.
+  const { data: flagged, error: flagError } = await db.rpc("refresh_channel_flags");
+  if (flagError) {
+    failure = failure ?? "채널 플래그 갱신 실패: " + flagError.message;
+    console.error("채널 플래그 갱신 실패: " + flagError.message);
+  } else {
+    console.log("채널 플래그 갱신 " + flagged + "곳");
   }
 
   if (runId) {
@@ -188,14 +194,20 @@ async function filterUnknown(db: ReturnType<typeof createAdminClient>, ids: stri
   return ids.filter((id) => !skip.has(id));
 }
 
-/** 분류·점수 산정 후 videos / video_people 에 기록한다. */
+/**
+ * 메타데이터를 저장하고, 이번에 들어온 영상만 DB 함수로 분류한다.
+ *
+ * status·점수·카테고리·인물 태그는 보내지 않는다. 새 행은 기본값(hidden)으로
+ * 들어갔다가 바로 아래 classify_videos()가 규칙대로 채운다. 숨김 판정이 나도 행은
+ * 남긴다 — 규칙을 바꾸면 재평가할 수 있고, 같은 영상을 매 회차 다시 조회하지 않는다.
+ */
 async function persist(
   db: ReturnType<typeof createAdminClient>,
   videos: YtVideo[],
   known: Map<string, ChannelLite>,
   discoveredVia: "channel_scan" | "keyword_search",
 ): Promise<number> {
-  let count = 0;
+  const savedIds: string[] = [];
 
   for (const v of videos) {
     // 검색으로 발견된 낯선 채널은 external 등급으로 등록한다.
@@ -219,19 +231,6 @@ async function persist(
       known.set(v.channelId, channel);
     }
 
-    const input = {
-      title: v.title,
-      description: v.description,
-      channelTitle: v.channelTitle,
-      trustTier: channel.trust_tier,
-      ownerPerson: channel.owner_person,
-    };
-
-    const score = scoreRelevance(input);
-    const people = detectPeople(input);
-    // 점수 미달(hidden) 영상도 행은 남긴다. 나중에 기준을 조정하면 재평가할 수 있고,
-    // 무엇보다 같은 영상을 매 회차마다 다시 상세 조회하는 낭비를 막는다.
-    const status = statusFromScore(score, channel.trust_tier, qualifyingHits(people));
     // CDN 판정이 실패하면(네트워크 문제 등) 길이 기반으로 대체한다.
     const shortProbe = await probeIsShort(v.id);
     const isVertical = shortProbe ?? isShort(v.durationSeconds);
@@ -251,9 +250,6 @@ async function persist(
           view_count: v.viewCount,
           like_count: v.likeCount,
           comment_count: v.commentCount,
-          category: classifyCategory(v.title, v.description),
-          relevance_score: score,
-          status,
           discovered_via: discoveredVia,
           stats_updated_at: new Date().toISOString(),
           updated_at: new Date().toISOString(),
@@ -267,19 +263,19 @@ async function persist(
       console.error("  ✗ " + v.title + " — " + (error?.message ?? "저장 실패"));
       continue;
     }
-
-    if (people.length) {
-      await db
-        .from("video_people")
-        .upsert(
-          people.map((p) => ({ video_id: saved.id, person: p.person, source: p.source })),
-          { onConflict: "video_id,person" },
-        );
-    }
-    count++;
+    savedIds.push(saved.id as string);
   }
 
-  return count;
+  await classify(db, savedIds);
+  return savedIds.length;
+}
+
+/** 점수·노출 상태·카테고리·인물 태그를 DB 규칙으로 매긴다. */
+async function classify(db: ReturnType<typeof createAdminClient>, ids: string[]) {
+  for (let i = 0; i < ids.length; i += CLASSIFY_CHUNK) {
+    const { error } = await db.rpc("classify_videos", { p_ids: ids.slice(i, i + CLASSIFY_CHUNK) });
+    if (error) throw new Error("분류 실패: " + error.message);
+  }
 }
 
 main().catch((err) => {

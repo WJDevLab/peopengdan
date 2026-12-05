@@ -5,7 +5,7 @@ import { formatRelative } from "@/lib/format";
 import { createClient, getViewer } from "@/lib/supabase/server";
 import type { ReportItem } from "@/types/db";
 
-export const metadata: Metadata = { title: "제보하기 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "제보하기" };
 export const dynamic = "force-dynamic";
 
 export default async function ReportPage() {

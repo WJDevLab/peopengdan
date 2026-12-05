@@ -3,6 +3,9 @@
  * Notion 기획 문서 7번 섹션 "콘텐츠 수집 기준"과 동기화되어 있음.
  */
 
+export const SITE_URL = "https://peopengdan.vercel.app";
+export const SITE_NAME = "퍼스트펭귄단";
+
 export const PEOPLE = [
   { slug: "yongju", name: "이용주", given: "용주" },
   { slug: "seonmin", name: "이선민", given: "선민" },
@@ -11,15 +14,15 @@ export const PEOPLE = [
 
 export type PersonSlug = (typeof PEOPLE)[number]["slug"];
 
+/**
+ * 내용 분류. 판정 키워드는 DB 함수 video_classification()에 있다
+ * (supabase/migrations/20261205000000_classification_v2.sql). 여기는 화면 라벨만.
+ */
 export const CATEGORIES = [
-  { slug: "raid", label: "급습 시리즈", keywords: ["급습"] },
-  {
-    slug: "music",
-    label: "음악·밈",
-    keywords: ["리믹스", "비트박스", "불후의 명곡", "알바몬", "커버", "노래"],
-  },
-  { slug: "vlog", label: "브이로그", keywords: ["브이로그", "vlog", "일상"] },
-  { slug: "etc", label: "기타", keywords: [] },
+  { slug: "raid", label: "급습 시리즈" },
+  { slug: "music", label: "음악·밈" },
+  { slug: "vlog", label: "브이로그" },
+  { slug: "etc", label: "기타" },
 ] as const;
 
 export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
@@ -27,53 +30,11 @@ export type CategorySlug = (typeof CATEGORIES)[number]["slug"];
 export type TrustTier = "primary" | "affiliate" | "external";
 export type VideoStatus = "published" | "maybe" | "hidden";
 
-/** 이 팬덤 고유의 시리즈·구호 키워드. 등장하면 관련도가 크게 올라간다. */
-export const SERIES_KEYWORDS = [
-  "급습",
-  "퍼스트펭귄",
-  "퍼스트 펭귄",
-  "용쥬르",
-  "선민이네",
-];
-
-/**
- * 동명이인 배제용 블랙리스트.
- * 주의: external 채널에만 적용한다. 급습 시리즈의 시초가 "축구 보기"였으므로
- * '축구' 같은 넓은 단어는 절대 넣지 말 것 — 본편이 통째로 걸러진다.
+/*
+ * 점수표·임계값·시리즈 키워드·블랙리스트는 2026-12-05부터 DB 함수 한 곳에만 있다.
+ * 수집기와 재채점이 같은 규칙을 쓰도록 TypeScript 사본은 지웠다.
+ * → supabase/migrations/20261205000000_classification_v2.sql 의 video_classification()
  */
-export const BLACKLIST_KEYWORDS = [
-  "수원fc",
-  "k리그",
-  "프로축구",
-  "축구선수",
-  "아나운서",
-  "앵커",
-  "국회의원",
-  "변호사",
-  "교수님",
-];
-
-export const SCORE = {
-  tier: { primary: 60, affiliate: 35, external: 0 },
-  /** 세 사람 중 한 명의 본인 채널 (ADR-026). */
-  ownerChannel: 30,
-  titleOnePerson: 25,
-  titleTwoPlusPeople: 35,
-  descriptionPerson: 10,
-  seriesKeyword: 15,
-  channelNamePerson: 10,
-  givenNameOnly: -15,
-  blacklist: -40,
-} as const;
-
-/**
- * 점수 임계값 (ADR-023).
- *
- * 70점 이상은 확실한 것, 25~69점은 애매한 것. 둘 다 같은 그리드에 넣되
- * 확실한 쪽을 앞에 둔다. 별도 '관련 있을지도' 섹션은 없앴다.
- * 25점까지 낮춘 이유는 영상 수가 너무 적었기 때문이다.
- */
-export const THRESHOLD = { published: 70, maybe: 25 } as const;
 
 /** 숏츠 판정 기준(초). 형식 플래그이며 category와 독립적이다. */
 export const SHORT_MAX_SECONDS = 60;
@@ -107,11 +68,11 @@ export function resolveSort(input: string | undefined) {
 /** 일정 탭 공개 여부. false 면 누구에게나 '준비 중' 화면만 보인다. 달력 코드는 그대로 둔다. */
 export const SCHEDULE_READY = false;
 
-/** 좌측 사이드바 메뉴 (ADR-017). */
+/** 좌측 사이드바 메뉴 (ADR-017). 준비 중인 일정 탭은 열릴 때까지 메뉴에서 뺀다. */
 export const NAV = [
   { href: "/", label: "영상", icon: "video" },
   { href: "/board", label: "게시판", icon: "board" },
-  { href: "/schedule", label: "일정", icon: "calendar" },
+  ...(SCHEDULE_READY ? [{ href: "/schedule", label: "일정", icon: "calendar" } as const] : []),
   { href: "/report", label: "제보하기", icon: "report" },
 ] as const;
 
@@ -162,3 +123,22 @@ export const REPORT_KINDS = [
   { slug: "post", label: "게시글 문제" },
   { slug: "etc", label: "기타 문의" },
 ] as const;
+
+/**
+ * 영상 목록 배치. 가로 영상 12편 그리드 + 숏츠 가로 줄 하나가 한 블록이다.
+ * 12는 1·2·3·4·6열 어디서든 빈칸 없이 꽉 찬다.
+ */
+export const FEED = {
+  wideBlock: 12,
+  shortsRowMin: 6,
+  shortsRowMax: 24,
+  /** 세로만 보기에서 한 번에 불러오는 수. */
+  verticalPage: 36,
+} as const;
+
+/** 숏츠 줄 길이. 두 스트림이 비슷한 속도로 과거로 내려가도록 비율에 맞춘다. */
+export function shortsRowLength(wideTotal: number, shortsTotal: number): number {
+  if (wideTotal <= 0) return FEED.shortsRowMax;
+  const ideal = Math.round((FEED.wideBlock * shortsTotal) / wideTotal);
+  return Math.min(FEED.shortsRowMax, Math.max(FEED.shortsRowMin, ideal));
+}

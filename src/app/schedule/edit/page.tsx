@@ -6,7 +6,7 @@ import { createEvent, updateEvent } from "@/lib/actions";
 import { todayKey } from "@/lib/date";
 import { createClient, getViewer } from "@/lib/supabase/server";
 
-export const metadata: Metadata = { title: "일정 편집 · 퍼스트펭귄단" };
+export const metadata: Metadata = { title: "일정 편집" };
 export const dynamic = "force-dynamic";
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;

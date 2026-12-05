@@ -21,6 +21,8 @@ export function NavProgress() {
       if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       const a = (e.target as Element | null)?.closest?.("a");
       if (!a || a.target === "_blank" || a.hasAttribute("download")) return;
+      // 영상 카드는 페이지를 옮기지 않고 재생 모달을 연다(Player.tsx).
+      if (a.hasAttribute("data-player")) return;
       const url = new URL(a.href, location.href);
       if (url.origin !== location.origin) return;
       if (url.pathname === location.pathname && url.search === location.search) return;

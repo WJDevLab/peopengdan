@@ -9,6 +9,8 @@ export type ChannelRow = {
   trust_tier: TrustTier;
   is_active: boolean;
   created_at: string;
+  /** 팬 클립(숏츠 재가공) 채널. 목록에서 기본으로 숨긴다. */
+  is_clip: boolean;
 };
 
 export type VideoRow = {
@@ -36,7 +38,8 @@ export type VideoRow = {
 export type VideoPeopleRow = {
   video_id: string;
   person: PersonSlug;
-  source: "channel" | "title" | "description" | "manual";
+  /** 우선순위 channel > title > hashtag > credit > description. manual은 어드민 지정. */
+  source: "channel" | "title" | "hashtag" | "credit" | "description" | "manual";
 };
 
 export type ProfileRow = {
@@ -82,7 +85,7 @@ export type VideoCard = {
   relevance_score: number;
   status: VideoStatus;
   is_pinned: boolean;
-  channel: Pick<ChannelRow, "title" | "youtube_channel_id" | "trust_tier"> | null;
+  channel: Pick<ChannelRow, "title" | "youtube_channel_id" | "trust_tier" | "is_clip"> | null;
   people: PersonSlug[];
 };
 
