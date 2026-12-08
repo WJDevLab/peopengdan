@@ -31,7 +31,7 @@
 ### 2. Supabase 프로젝트
 
 > ✅ **이 단계는 이미 완료되어 있습니다.** 프로젝트 `dnsgfbrshflbwwbnnoda` (ap-northeast-2)에
-> 마이그레이션 3개가 적용됐고 `.env.local` 에 URL과 anon 키가 들어 있습니다.
+> 아래 마이그레이션이 모두 적용돼 있고 `.env.local` 에 URL과 anon 키가 들어 있습니다.
 > 아래는 처음부터 다시 세팅할 때의 절차입니다.
 
 1. [supabase.com/dashboard](https://supabase.com/dashboard) → **New project**
@@ -40,6 +40,10 @@
    - `supabase/migrations/0002_auth_and_admin.sql` — 로그인 · 권한 · 차단 트리거
    - `supabase/migrations/0003_lock_down_functions.sql` — 함수 노출 차단
    - `supabase/migrations/0004_board_schedule_reports.sql` — 게시판 · 일정 · 제보 · 고정
+   - `supabase/migrations/0005_sync_prod_2026_08.sql` — 펭귄 닉네임 · 채널 주인 · 수동 공개
+   - `supabase/migrations/20260912143509_launch_access_controls.sql` — 공개 범위 · 가입 권한 정리
+   - `supabase/migrations/20260912144250_launch_write_limits.sql` — 글쓰기 제한
+   - `supabase/migrations/20261205000000_classification_v2.sql` — 영상 분류 규칙(DB 함수) · 팬 클립 표시
 3. **Settings → API** 에서 Project URL · `anon` key · `service_role` key 복사
 
 `service_role` 키는 대시보드에서 직접 복사해야 합니다. MCP 연결로는 가져올 수 없습니다
@@ -83,6 +87,16 @@ npm run collect
 npm run collect -- --no-search
 ```
 
+수집기는 영상 정보만 저장하고, 공개 여부·점수·분류·인물 태그는 DB 함수 `classify_videos` 가
+정합니다. 분류 규칙은 이 함수 한 곳에만 있습니다(`supabase/migrations/20261205000000_classification_v2.sql`).
+규칙이나 별칭(`person_names` 테이블)을 바꾼 뒤 전체 영상을 다시 분류하려면:
+
+```bash
+npm run rescore
+```
+
+SQL Editor에서 `select refresh_channel_flags(); select classify_videos();` 를 실행해도 같습니다.
+
 ### 7. 개발 서버
 
 ```bash
@@ -91,16 +105,10 @@ npm run dev
 
 ### 8. 어드민
 
-`wjdevlab@gmail.com` 은 **`bootstrap_admins` 테이블에 등록되어 있어 첫 로그인 순간 자동으로
-어드민이 됩니다.** 따로 SQL을 돌릴 필요가 없습니다.
+출시 때(`20260912143509_launch_access_controls.sql`) 가입 트리거가 바뀌어 **새로 가입하면 누구나
+회원으로 시작합니다.** `bootstrap_admins` 테이블은 남아 있지만 이제 가입 때 보지 않습니다.
 
-어드민을 더 추가하려면 Supabase SQL Editor에서:
-
-```sql
-insert into bootstrap_admins (email) values ('someone@gmail.com');
-```
-
-이미 가입한 사람을 승격하려면:
+어드민을 추가하려면 그 사람이 한 번 로그인한 뒤 Supabase SQL Editor에서:
 
 ```sql
 update profiles set role = 'admin' where id = '<user uuid>';
