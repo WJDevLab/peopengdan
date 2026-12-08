@@ -6,8 +6,8 @@
  *   2) 키워드 검색 — search_keywords 로 유튜브 전체 검색. 호출당 100유닛이라 비싸다.
  *
  * 수집기는 메타데이터만 저장한다(상태 기본값 hidden). 인물·점수·노출 판정은
- * 저장 직후 DB 함수 classify_videos()가 하고, 회차 끝에 refresh_channel_flags()가
- * 팬 클립 채널 표시를 갱신한다. 규칙은 DB 한 곳에만 있다.
+ * 저장 직후 DB 함수 classify_videos()가 하고, 회차 끝에 채널 구독자 수를 갱신한 뒤
+ * refresh_channel_flags()가 팬 채널 표시를 갱신한다. 규칙은 DB 한 곳에만 있다.
  *
  *   npm run collect              # 전체
  *   npm run collect -- --no-search   # 채널 스캔만 (할당량 절약)
@@ -16,6 +16,7 @@
 import { config } from "dotenv";
 import { probeIsShort, QuotaTracker, YouTubeClient, type YtVideo } from "../src/lib/youtube";
 import { createAdminClient } from "../src/lib/supabase/admin";
+import { classifyChannelVideos, refreshChannelStats } from "../src/lib/channel-stats";
 import { isShort } from "../src/lib/classify";
 import type { PersonSlug, TrustTier } from "../src/lib/constants";
 
@@ -138,13 +139,36 @@ async function main() {
     console.warn("중단: " + failure);
   }
 
-  // 새 외부 채널이 생겼을 수 있으니 팬 클립 판정을 다시 한다. 중단된 회차에서도 돈다.
+  // 새 채널과 일주일 넘게 확인 안 한 채널의 구독자 수·존재 여부를 갱신한다(팬 채널 판정에 쓰임).
+  let goneChanged: string[] = [];
+  try {
+    const stats = await refreshChannelStats(db, yt);
+    goneChanged = stats.goneChanged;
+    console.log("채널 구독자 수 확인 " + stats.checked + "곳");
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    failure = failure ?? "채널 구독자 수 갱신 실패: " + msg;
+    console.error("채널 구독자 수 갱신 실패: " + msg);
+  }
+
+  // 새 외부 채널이 생겼을 수 있으니 팬 채널 판정을 다시 한다. 중단된 회차에서도 돈다.
   const { data: flagged, error: flagError } = await db.rpc("refresh_channel_flags");
   if (flagError) {
     failure = failure ?? "채널 플래그 갱신 실패: " + flagError.message;
     console.error("채널 플래그 갱신 실패: " + flagError.message);
   } else {
     console.log("채널 플래그 갱신 " + flagged + "곳");
+  }
+
+  // 유튜브에서 사라졌거나 되살아난 채널의 영상은 노출 상태가 바뀌므로 다시 분류한다.
+  if (goneChanged.length) {
+    try {
+      console.log("사라진 채널 영상 다시 분류 " + (await classifyChannelVideos(db, goneChanged)) + "편");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      failure = failure ?? msg;
+      console.error(msg);
+    }
   }
 
   if (runId) {

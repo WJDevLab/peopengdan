@@ -9,8 +9,13 @@ export type ChannelRow = {
   trust_tier: TrustTier;
   is_active: boolean;
   created_at: string;
-  /** 팬 클립(숏츠 재가공) 채널. 목록에서 기본으로 숨긴다. */
+  /** 팬 채널(구독자 1만 미만 외부 채널·숏츠 재가공·삭제된 채널). 목록에서 기본으로 숨긴다. */
   is_clip: boolean;
+  /** YouTube 구독자 수. 비공개거나 확인 전이면 null. */
+  subscriber_count: number | null;
+  stats_checked_at: string | null;
+  /** YouTube에서 삭제·정지된 채널. 이 채널 영상은 숨긴다. */
+  is_gone: boolean;
 };
 
 export type VideoRow = {

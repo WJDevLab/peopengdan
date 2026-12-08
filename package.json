@@ -12,6 +12,7 @@
     "resolve:channels": "tsx scripts/resolve-channels.ts",
     "collect": "tsx scripts/collect.ts",
     "rescore": "tsx scripts/rescore.ts",
+    "channel-stats": "tsx scripts/channel-stats.ts",
     "fix:orientation": "tsx scripts/fix-orientation.ts"
   },
   "dependencies": {

@@ -90,7 +90,7 @@ export function FilterPanel({
               href={feedHref(basePath, filters, {}, filters.clips ? "0" : "1")}
               // 미리 불러오면 누르지도 않았는데 켜기/끄기 쿠키가 바뀔 수 있다.
               prefetch={false}
-              title="숏츠를 다시 올리는 팬 클립 채널의 영상을 함께 볼지 정합니다"
+              title="팬이 운영하는 작은 채널(구독자 1만 명 미만)과 숏츠 짜깁기 채널의 영상을 함께 볼지 정합니다"
             >
               <span className="clip-toggle-knob" aria-hidden="true" />
               팬 클립

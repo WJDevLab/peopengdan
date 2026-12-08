@@ -43,6 +43,13 @@ export type YtChannel = {
   uploadsPlaylistId: string;
 };
 
+export type YtChannelStats = {
+  id: string;
+  title: string;
+  /** 구독자 수를 숨긴 채널이면 null. */
+  subscriberCount: number | null;
+};
+
 export type YtVideo = {
   id: string;
   channelId: string;
@@ -116,6 +123,31 @@ export class YouTubeClient {
       thumbnailUrl: item.snippet.thumbnails?.high?.url,
       uploadsPlaylistId: item.contentDetails.relatedPlaylists.uploads,
     };
+  }
+
+  /**
+   * 채널 이름·구독자 수. 50곳당 1유닛.
+   * 결과에 없는 채널은 YouTube에서 삭제·정지된 것이다. 구독자 수를 숨긴 채널은 subscriberCount 가 null.
+   */
+  async listChannelStats(channelIds: string[]): Promise<Map<string, YtChannelStats>> {
+    const out = new Map<string, YtChannelStats>();
+    for (let i = 0; i < channelIds.length; i += 50) {
+      const data = await this.get<any>(
+        "channels",
+        { part: "snippet,statistics", id: channelIds.slice(i, i + 50).join(","), maxResults: "50" },
+        QUOTA_COST.channels,
+      );
+      for (const item of data.items ?? []) {
+        const st = item.statistics ?? {};
+        const subs = st.hiddenSubscriberCount ? null : Number(st.subscriberCount);
+        out.set(item.id, {
+          id: item.id,
+          title: item.snippet?.title ?? "",
+          subscriberCount: subs === null || Number.isNaN(subs) ? null : subs,
+        });
+      }
+    }
+    return out;
   }
 
   /** 업로드 재생목록을 통째로 순회한다. 50건당 1유닛이라 사실상 공짜. */

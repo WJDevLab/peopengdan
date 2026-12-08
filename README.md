@@ -44,6 +44,7 @@
    - `supabase/migrations/20260912143509_launch_access_controls.sql` — 공개 범위 · 가입 권한 정리
    - `supabase/migrations/20260912144250_launch_write_limits.sql` — 글쓰기 제한
    - `supabase/migrations/20261205000000_classification_v2.sql` — 영상 분류 규칙(DB 함수) · 팬 클립 표시
+   - `supabase/migrations/20261209000000_channel_subscribers.sql` — 채널 구독자 수 · 팬 채널 기준 · 삭제된 채널 숨김
 3. **Settings → API** 에서 Project URL · `anon` key · `service_role` key 복사
 
 `service_role` 키는 대시보드에서 직접 복사해야 합니다. MCP 연결로는 가져올 수 없습니다
@@ -96,6 +97,16 @@ npm run rescore
 ```
 
 SQL Editor에서 `select refresh_channel_flags(); select classify_videos();` 를 실행해도 같습니다.
+
+**팬 채널(목록의 "팬 클립" 토글)** 은 외부 채널 중 구독자 1만 명 미만이거나, 수집 영상 80% 이상이
+숏츠이거나, 유튜브에서 사라진 채널입니다. 구독자 수는 수집기가 일주일마다 갱신합니다.
+처음 채우거나 기준을 바꾼 직후에는 한 번에 갱신합니다(채널 50곳당 1유닛):
+
+```bash
+npm run channel-stats -- --all
+```
+
+특정 채널만 판정을 고정하려면 `channels.clip_override` 를 `true`/`false` 로 넣습니다(null이면 자동).
 
 ### 7. 개발 서버
 
