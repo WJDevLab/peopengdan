@@ -17,8 +17,12 @@ import { createAdminClient } from "../src/lib/supabase/admin";
 
 config({ path: ".env.local" });
 
-/** RPC는 문장당 8초 제한이 있어 나눠서 보낸다. */
-const CHUNK = 2000;
+/**
+ * RPC는 문장당 8초 제한이 있어 나눠서 보낸다.
+ * Supabase API는 한 번에 최대 1000줄만 돌려주므로 그보다 크게 잡으면 안 된다.
+ * 다음 페이지 시작점도 요청한 크기가 아니라 실제로 받은 줄 수만큼 옮긴다.
+ */
+const CHUNK = 1000;
 
 async function main() {
   const db = createAdminClient();
@@ -29,7 +33,7 @@ async function main() {
 
   const totals = { scanned: 0, videos_changed: 0, tags_upserted: 0, tags_removed: 0 };
 
-  for (let from = 0; ; from += CHUNK) {
+  for (let from = 0; ; ) {
     const { data: rows, error } = await db
       .from("videos")
       .select("id")
@@ -37,6 +41,7 @@ async function main() {
       .range(from, from + CHUNK - 1);
     if (error) throw new Error("videos 조회 실패: " + error.message);
     if (!rows?.length) break;
+    from += rows.length;
 
     const { data, error: rpcError } = await db.rpc("classify_videos", {
       p_ids: rows.map((r) => r.id as string),
