@@ -5,7 +5,10 @@ import { usePathname } from "next/navigation";
 import { NAV } from "@/lib/constants";
 import { Icon, type IconName } from "./Icon";
 
-const ADMIN_NAV = [{ href: "/admin/hidden", label: "숨김 영상", icon: "eye-off" }] as const;
+const ADMIN_NAV = [
+  { href: "/admin/hidden", label: "숨김 영상", icon: "eye-off" },
+  { href: "/admin/members", label: "회원 · 방문자", icon: "users" },
+] as const;
 
 export function Nav({
   counts,

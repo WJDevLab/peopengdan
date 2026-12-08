@@ -5,6 +5,7 @@ import { JsonLd } from "@/components/JsonLd";
 import { NavProgress } from "@/components/NavProgress";
 import { PlayerProvider } from "@/components/Player";
 import { Sidebar } from "@/components/Sidebar";
+import { VisitPing } from "@/components/VisitPing";
 import { SITE_NAME, SITE_URL } from "@/lib/constants";
 import "./globals.css";
 
@@ -92,6 +93,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Suspense fallback={null}>
           <NavProgress />
         </Suspense>
+        <VisitPing />
         <PlayerProvider>
           <div className="app">
             <Sidebar />

@@ -45,6 +45,7 @@
    - `supabase/migrations/20260912144250_launch_write_limits.sql` — 글쓰기 제한
    - `supabase/migrations/20261205000000_classification_v2.sql` — 영상 분류 규칙(DB 함수) · 팬 클립 표시
    - `supabase/migrations/20261209000000_channel_subscribers.sql` — 채널 구독자 수 · 팬 채널 기준 · 삭제된 채널 숨김
+   - `supabase/migrations/20261209010000_site_visits.sql` — 방문자 수 집계(무작위 방문자 ID와 날짜만 저장)
 3. **Settings → API** 에서 Project URL · `anon` key · `service_role` key 복사
 
 `service_role` 키는 대시보드에서 직접 복사해야 합니다. MCP 연결로는 가져올 수 없습니다
@@ -125,6 +126,11 @@ npm run dev
 update profiles set role = 'admin' where id = '<user uuid>';
 ```
 
+어드민 메뉴의 **회원 · 방문자**(`/admin/members`)에서 가입한 계정 전부(닉네임 · 가입 방법 · 이메일 ·
+가입일 · 마지막 로그인 · 글/댓글/제보 수)와 최근 24시간 · 일주일 · 한 달 · 전체 방문자 수를 봅니다.
+방문자는 브라우저마다 주는 무작위 쿠키(`ppd_vid`)로 셉니다. IP · 브라우저 정보는 저장하지 않고,
+검색엔진 로봇은 세지 않으며, 같은 브라우저는 30분에 한 번만 기록합니다.
+
 ## 권한 정리
 
 | 기능 | 비로그인 | 회원 | 어드민 |
@@ -138,6 +144,7 @@ update profiles set role = 'admin' where id = '<user uuid>';
 | 영상 삭제 · 고정 | ❌ | ❌ | ✅ |
 | 일정 등록 · 수정 · 삭제 | ❌ | ❌ | ✅ |
 | 제보 확인 · 답변 | ❌ | 본인 것만 | ✅ |
+| 회원 목록 · 방문자 수 | ❌ | ❌ | ✅ |
 
 권한은 앱 코드와 Postgres RLS **양쪽에서** 검사합니다. 서버 액션에 버그가 있어도 DB가 막습니다.
 
