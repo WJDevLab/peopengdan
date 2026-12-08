@@ -88,6 +88,8 @@ export function FilterPanel({
               role="switch"
               aria-checked={Boolean(filters.clips)}
               href={feedHref(basePath, filters, {}, filters.clips ? "0" : "1")}
+              // 미리 불러오면 누르지도 않았는데 켜기/끄기 쿠키가 바뀔 수 있다.
+              prefetch={false}
               title="숏츠를 다시 올리는 팬 클립 채널의 영상을 함께 볼지 정합니다"
             >
               <span className="clip-toggle-knob" aria-hidden="true" />

@@ -39,8 +39,13 @@ export async function proxy(request: NextRequest) {
     await supabase.auth.getUser();
   }
 
+  // 브라우저가 미리 불러온 요청은 사용자가 누른 게 아니니 쿠키를 바꾸지 않는다.
+  // Next.js 자체 prefetch 헤더는 프록시에 보이지 않으므로, 토글 링크는 prefetch={false} 로 막아 둔다.
+  const isPrefetch =
+    request.headers.get("purpose") === "prefetch" ||
+    (request.headers.get("sec-purpose") ?? "").includes("prefetch");
   const clips = request.nextUrl.searchParams.get("clips");
-  if (clips === "1" || clips === "0") {
+  if (!isPrefetch && (clips === "1" || clips === "0")) {
     response.cookies.set(CLIPS_COOKIE, clips, {
       path: "/",
       maxAge: 60 * 60 * 24 * 365,
